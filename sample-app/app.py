@@ -29,13 +29,13 @@ app.secret_key = os.environ.get(
 REQUEST_COUNT = Counter(
     "http_requests_total",
     "Total HTTP requests",
-    ["method", "endpoint", "status"],
+    ["method", "route", "status"],
 )
 
 REQUEST_LATENCY = Histogram(
     "http_request_duration_seconds",
     "HTTP request latency in seconds",
-    ["method", "endpoint"],
+    ["method", "route"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1, 2, 5, 10),
 )
 
@@ -51,11 +51,11 @@ def record_metrics(response):
     if request.url_rule is None or request.path == "/metrics":
         return response
 
-    endpoint = request.url_rule.rule
+    route = request.url_rule.rule
     elapsed = time.perf_counter() - getattr(g, "start_time", time.perf_counter())
 
-    REQUEST_COUNT.labels(request.method, endpoint, response.status_code).inc()
-    REQUEST_LATENCY.labels(request.method, endpoint).observe(elapsed)
+    REQUEST_COUNT.labels(request.method, route, response.status_code).inc()
+    REQUEST_LATENCY.labels(request.method, route).observe(elapsed)
     return response
 
 PRODUCTS = [

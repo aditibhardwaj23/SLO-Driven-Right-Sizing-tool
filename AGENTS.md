@@ -54,7 +54,7 @@ SLO-Driven-Right-Sizing-tool/
 │   └── requirements.txt
 ├── load-testing/          locustfile.py
 ├── dashboard/             (empty until Phase 9)
-├── results/               Measured before/after data (CSV/JSON ignored by git)
+├── results/               Measured data (generated CSV/JSON ignored; curated summary may be tracked)
 ├── scripts/               Helper scripts
 └── tests/                 test_engine.py, test_sample_app.py
 ```
@@ -67,8 +67,9 @@ SLO-Driven-Right-Sizing-tool/
 - The cart is stored in a **signed session cookie**, so all replicas must share the same
   `SECRET_KEY` (env var; from a Kubernetes Secret in the cluster).
 - `/work` burns CPU for the requested number of seconds (busy loop). It is the main CPU-load generator.
-- Metrics exposed: `http_requests_total{method,endpoint,status}` and
-  `http_request_duration_seconds{method,endpoint}` (histogram). CPU and memory come from the cluster
+- Metrics exposed: `http_requests_total{method,route,status}` and
+  `http_request_duration_seconds{method,route}` (histogram). `route` avoids colliding with
+  Prometheus' scrape target `endpoint` label. CPU and memory come from the cluster
   (cAdvisor / kube-state-metrics), not from the app.
 - gunicorn uses several worker processes, so `PROMETHEUS_MULTIPROC_DIR` is set in the Dockerfile.
   Do not remove it, or `/metrics` will show only one worker's data.
@@ -122,7 +123,7 @@ cd sample-app && docker build -t sample-app:v1 . && docker run -p 5000:5000 samp
 kind create cluster --config k8s/kind-config.yaml
 kind load docker-image sample-app:v1 --name rightsizer
 kubectl create secret generic sample-app-secret --from-literal=secret-key=<random>
-kubectl apply -f k8s/
+kubectl apply -f k8s/deployment.yaml -f k8s/service.yaml
 
 # Load test
 locust -f load-testing/locustfile.py --host http://localhost:8080
@@ -130,12 +131,25 @@ locust -f load-testing/locustfile.py --host http://localhost:8080
 
 ## 8. Current status (update as work progresses)
 
-- Done: concepts and design notes; Flask TechStore app written; folder structure; starter engine
-  helpers, Dockerfile, Kind/Kubernetes YAML, starter Locust file. The app starts locally and the
-  test suite passes. The smoke script could not be run because Bash/WSL is unavailable.
-- Dockerfile, Kind manifests and monitoring files are written and statically reviewed, but have
-  NOT been run (Docker is unavailable here). Docker build, Kind deployment, Prometheus/Grafana
-  installation and live query checks remain open. Do not mark Phase 3 done yet.
+- Done: concepts and design notes; Flask TechStore app; folder structure; starter engine helpers,
+  Dockerfile, Kind/Kubernetes YAML and starter Locust file. Docker image built and the container
+  returned HTTP 200 for `/health`, `/api/products` and `/metrics`. Kind cluster `rightsizer` was
+  created; the app was deployed and returned HTTP 200 at `http://localhost:8080/health`.
+- Prometheus/Grafana were installed with Helm; all monitoring pods became ready, and Prometheus
+  reported the sample-app target as `up` with no scrape error. A live query returned the app's
+  `http_requests_total` metric. Phase 3 is done. The Bash smoke script has not been run.
+- The shell smoke script has not been run because it is Bash-specific and Bash/WSL is unavailable.
+- Phase 1 learning/concepts is complete. Phase 4 metric-specific range queries for CPU, memory,
+  CPU throttling, configured latency percentile, HTTP 5xx rate and last OOMKilled reason passed
+  unit tests and live Prometheus collection. Phase 5 converts collector matrices to per-pod
+  summaries (and per-route latency), including CPU/memory unit conversions; all 36 tests pass and
+  the collector-to-analyzer path was exercised against live Prometheus. A measured 50-user,
+  six-minute Locust run and Prometheus summary are preserved locally under `results/phase8-smoke-*`.
+  The CSVs and summary remain git-ignored. Empty-cart checkout generated HTTP 400 failures and the
+  run had remote disconnects; do not treat its client failure rate as a passing SLO result.
+- Phase 6 now returns independent CPU request/limit and memory request/limit recommendations.
+  High throttling increases CPU headroom; an observed OOMKilled termination defers both memory
+  values. Baseline preview values are recorded separately and are never applied to the Deployment.
 - On a machine with Docker, Kind, kubectl and Helm, from the repository root run:
 
   ```bash
@@ -143,7 +157,7 @@ locust -f load-testing/locustfile.py --host http://localhost:8080
   kind create cluster --config k8s/kind-config.yaml
   kind load docker-image sample-app:v1 --name rightsizer
   kubectl create secret generic sample-app-secret --from-literal=secret-key="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-  kubectl apply -f k8s/
+  kubectl apply -f k8s/deployment.yaml -f k8s/service.yaml
   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
   helm repo update
   helm install monitoring prometheus-community/kube-prometheus-stack \

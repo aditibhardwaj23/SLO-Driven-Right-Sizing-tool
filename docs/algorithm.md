@@ -1,18 +1,34 @@
-# Algorithm design (Phase 6, to be completed)
+# Resource recommendation algorithm (Phase 6)
 
-## Starting heuristics (not VPA's algorithm, not guaranteed safe)
+These are starting heuristics, not VPA's algorithm and not guaranteed safe. The
+tool recommends values; it does not patch Kubernetes resources. All margins,
+throttling thresholds, and resource floors live in `engine/config.py`.
 
-- CPU request = P95 CPU x (1 + 0.20)
-- Memory request = P95 memory x (1 + 0.25)
+## Four separate values
 
-Example from the design notes (illustrative only): P95 CPU 600m gives 720m;
-P95 memory 800Mi gives 1000Mi.
+- CPU request starts from P95 CPU usage plus the configured CPU request margin.
+- If CPU throttling is above the configured trigger, the CPU request is raised
+  to at least peak CPU plus the configured throttling headroom.
+- CPU limit starts from observed peak CPU plus the separate CPU limit margin,
+  and is never lower than the CPU request.
+- Memory request is the larger of P95 memory plus its request margin and the
+  observed peak, then applies the configured minimum floor.
+- Memory limit starts from observed peak memory plus the separate memory limit
+  margin, and is never lower than the memory request.
+- If the observation window reports an OOMKilled last termination, the optimizer
+  defers both memory recommendations. Investigate the event and gather new data
+  before considering a memory decrease.
 
-## Open design questions
+All calculations round up to whole millicores or MiB. The limit margins and
+throttling trigger are configurable starting assumptions; validate them over
+longer tests before using recommendations in a real deployment.
 
-- Peak usage and sudden traffic spikes
-- CPU throttling signals
-- Memory safety, OOM events, peak vs P95
-- Recommending limits separately from requests
-- What to do when a recommendation fails SLO validation (revise or reject)
-- Required observation window and minimum request count
+## Validation notes
+
+- The optimizer consumes the analyzer's P95 and peak values. Reject summaries
+  marked `no_data` or `insufficient_data` before calling it.
+- The OOM signal is the last termination reason, not an event counter.
+- SLO validation remains a separate step. Failed latency or error checks must
+  block acceptance of a candidate; the optimizer does not apply it.
+- `results/phase8-smoke-summary.json` contains measurements from one run and a
+  separately labeled recommendation preview. The preview is not measured data.

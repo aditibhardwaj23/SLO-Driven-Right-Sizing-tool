@@ -1,5 +1,5 @@
 """Resource Analyzer: statistics over historical usage (Phase 5)."""
-from math import isnan
+from math import isfinite
 from statistics import mean, pstdev
 
 from engine.config import EngineConfig
@@ -22,10 +22,15 @@ def _clean(values: list[float | None]) -> tuple[list[float], int]:
     cleaned = []
     dropped = 0
     for value in values:
-        if value is None or (isinstance(value, float) and isnan(value)):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
             dropped += 1
-        else:
-            cleaned.append(float(value))
+            continue
+        if not isfinite(number):
+            dropped += 1
+            continue
+        cleaned.append(number)
     return cleaned, dropped
 
 
@@ -90,3 +95,57 @@ def summarize_pods(
         "max_pod": max_pod,
         "no_data": False,
     }
+
+
+def analyze_collected_metrics(
+    metrics: dict[str, list[dict]], config: EngineConfig = EngineConfig()
+) -> dict[str, dict]:
+    """Summarize collector range results by pod, and by route for latency.
+
+    Collector values arrive as Prometheus matrix samples (`[timestamp, value]`)
+    with numeric values encoded as strings. CPU cores are converted to millicores
+    and memory bytes to MiB to match the optimizer's input units. OOM status is
+    summarized as an observed flag, not an event count.
+    """
+    scales = {
+        "cpu_usage_cores": 1000.0,
+        "memory_working_set_bytes": 1 / (1024 * 1024),
+    }
+    analyzed = {}
+    for name, series_list in metrics.items():
+        group_labels = ("pod", "route") if name == "latency_percentile_ms" else ("pod",)
+        grouped_values: dict[str, list[float]] = {}
+        for series in series_list:
+            labels = series.get("metric", {})
+            group = "|".join(labels.get(label, "unknown") for label in group_labels)
+            values = grouped_values.setdefault(group, [])
+            for sample in series.get("values", []):
+                if len(sample) < 2:
+                    continue
+                try:
+                    value = float(sample[1]) * scales.get(name, 1.0)
+                except (TypeError, ValueError):
+                    continue
+                if isfinite(value):
+                    values.append(value)
+
+        summaries = {}
+        for group, values in grouped_values.items():
+            if name == "last_termination_oom_killed":
+                positive_samples = sum(value >= 1 for value in values)
+                summaries[group] = {
+                    "no_data": not values,
+                    "samples": len(values),
+                    "oom_observed": positive_samples > 0,
+                    "positive_samples": positive_samples,
+                }
+            else:
+                summaries[group] = summarize(
+                    values, pct=config.percentile, min_samples=config.min_samples
+                )
+
+        analyzed[name] = {
+            "by_group": summaries,
+            "no_data": not any(not summary["no_data"] for summary in summaries.values()),
+        }
+    return analyzed

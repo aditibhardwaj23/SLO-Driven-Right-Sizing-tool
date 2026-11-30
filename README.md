@@ -65,9 +65,11 @@ docker run -p 5000:5000 sample-app:v1
 kind create cluster --config k8s/kind-config.yaml
 kind load docker-image sample-app:v1 --name rightsizer
 kubectl create secret generic sample-app-secret --from-literal=secret-key=<choose-a-random-value>
-kubectl apply -f k8s/
+kubectl apply -f k8s/deployment.yaml -f k8s/service.yaml
 ```
-App is then at http://localhost:8080.
+App is then at http://localhost:8080. The Kind config file is in `k8s/`, so apply the
+Deployment and Service files explicitly; `kubectl apply -f k8s/` would also try to
+apply the Kind-only cluster config as a Kubernetes object.
 
 ### 5. Load test
 ```bash

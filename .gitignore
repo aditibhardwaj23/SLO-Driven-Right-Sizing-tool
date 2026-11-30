@@ -23,6 +23,7 @@ htmlcov/
 # Generated results
 results/*.csv
 results/*.json
+!results/phase8-smoke-summary.json
 
 # IDE
 .vscode/
