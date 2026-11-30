@@ -36,6 +36,7 @@ class TestSampleApp(unittest.TestCase):
         body = self.client.get("/metrics").get_data(as_text=True)
         self.assertIn("http_requests_total", body)
         self.assertIn("http_request_duration_seconds", body)
+        self.assertIn('route="/fast"', body)
 
 
 if __name__ == "__main__":
